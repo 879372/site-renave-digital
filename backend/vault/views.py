@@ -43,7 +43,8 @@ class CertificateViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, viewse
 
         from renave.tasks import sync_certificate_to_carven
 
-        sync_certificate_to_carven.delay(cert.pk)
+        sync_certificate_to_carven(cert.pk)
+        cert.refresh_from_db()
         return Response(CertificateSerializer(cert).data, status=status.HTTP_201_CREATED)
 
     def perform_destroy(self, instance):

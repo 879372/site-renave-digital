@@ -163,7 +163,8 @@ def entrada(*, organization, client_company, user, data: dict) -> StockVehicle:
         raise
     from .tasks import resolve_stock_id
 
-    resolve_stock_id.apply_async(args=[vehicle.pk], countdown=10)
+    resolve_stock_id(vehicle.pk)
+    vehicle.refresh_from_db()
     return vehicle
 
 

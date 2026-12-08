@@ -52,21 +52,26 @@ def test_repeticao_da_mesma_mensagem_mantem_idempotencia():
 
 
 @respx.mock
-def test_falha_temporaria_reagenda_a_tarefa_com_mesma_chave():
-    route = respx.post(ENDPOINT).mock(side_effect=[httpx.Response(429), httpx.Response(200, json={"id": "email-retry"})])
-    result = _deliver.apply(args=("Teste", "Corpo", ["teste@example.com"]), task_id="delivery-test-id")
-    assert result.successful() and result.result == {"provider_id": "email-retry"}
-    assert route.call_count == 2
-    assert {call.request.headers["Idempotency-Key"] for call in route.calls} == {"revenda/delivery-test-id"}
+def test_falha_temporaria_registra_sem_derrubar_a_requisicao(caplog):
+    route = respx.post(ENDPOINT).mock(return_value=httpx.Response(429))
+    assert _deliver("Teste", "Corpo", ["teste@example.com"]) is None
+    assert route.call_count == 1
+    assert "teste@example.com" not in caplog.text and "re_unit_test" not in caplog.text
 
 
 @respx.mock
-def test_dominio_ou_chave_invalida_nao_entra_em_ciclo_de_tentativas():
+def test_envio_sincrono_devolve_id_do_provedor():
+    route = respx.post(ENDPOINT).mock(return_value=httpx.Response(200, json={"id": "email-ok"}))
+    assert _deliver("Teste", "Corpo", ["teste@example.com"]) == {"provider_id": "email-ok"}
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_dominio_ou_chave_invalida_tenta_uma_vez_sem_expor_dados(caplog):
     route = respx.post(ENDPOINT).mock(return_value=httpx.Response(403, json={"message": "privado: re_unit_test"}))
-    result = _deliver.apply(args=("Teste", "Corpo", ["teste@example.com"]), task_id="denied-id")
-    assert result.failed() and isinstance(result.result, ResendDeliveryError)
-    assert not result.result.retryable and route.call_count == 1
-    assert "re_unit_test" not in str(result.result) and "teste@example.com" not in str(result.result)
+    assert _deliver("Teste", "Corpo", ["teste@example.com"]) is None
+    assert route.call_count == 1
+    assert "re_unit_test" not in caplog.text and "teste@example.com" not in caplog.text
 
 
 @respx.mock

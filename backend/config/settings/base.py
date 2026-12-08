@@ -142,12 +142,13 @@ DATABASES = {
 }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-REDIS_URL = env("REDIS_URL", "redis://localhost:6379/0")
+# Cache no próprio Postgres: compartilhado entre os processos do gunicorn (bloqueio de login,
+# códigos de verificação de e-mail, tokens de provedores). Tabela criada por
+# migração core.0001_cache_table.
 CACHES = {
     "default": {
-        "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": REDIS_URL,
-        "OPTIONS": {"CLIENT_CLASS": "django_redis.client.DefaultClient"},
+        "BACKEND": "django.core.cache.backends.db.DatabaseCache",
+        "LOCATION": "django_cache",
         "KEY_PREFIX": "rd",
     }
 }
@@ -289,27 +290,10 @@ TOTP_ISSUER = "REVENDA DIGITAL"
 # Versão vigente dos Termos de Uso e da Política de Privacidade (data de publicação).
 LEGAL_VERSION = env("LEGAL_VERSION", "2026-11-19")
 
-# --- Celery ---------------------------------------------------------------------
-
-CELERY_BROKER_URL = env("CELERY_BROKER_URL", REDIS_URL)
-CELERY_RESULT_BACKEND = None
-CELERY_TASK_ACKS_LATE = True
-CELERY_TASK_REJECT_ON_WORKER_LOST = True
-CELERY_WORKER_PREFETCH_MULTIPLIER = 1
-CELERY_TASK_TIME_LIMIT = 300
-CELERY_TASK_SOFT_TIME_LIMIT = 240
-CELERY_TIMEZONE = TIME_ZONE
-CELERY_BEAT_SCHEDULE = {
-    "consultas-varrer-pendentes": {
-        "task": "consultas.tasks.sweep_pending",
-        "schedule": 300.0,
-    },
-    # Fim de testes, fechamento mensal e inadimplência. Idempotente: pode rodar mais de uma vez.
-    "billing-rotina-diaria": {
-        "task": "billing.tasks.run_daily",
-        "schedule": 3600.0,
-    },
-}
+# --- Tarefas agendadas -----------------------------------------------------------
+# Sem Celery: cron services do Railway chamam os comandos de gestão.
+#   */5 * * * *  python manage.py varrer_consultas   (contingência do webhook BusCars)
+#   0 * * * *    python manage.py rotina_cobranca    (fim de testes, fechamento, inadimplência)
 
 # --- Provedores -----------------------------------------------------------------
 

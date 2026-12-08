@@ -17,7 +17,7 @@ from vendas.models import Venda
 @pytest.mark.django_db
 def test_demo_complete_idempotent_without_billing(user, settings, tmp_path):
     settings.MEDIA_ROOT = tmp_path
-    with patch("billing.tasks.push_invoice.delay") as push:
+    with patch("billing.tasks.push_invoice") as push:
         call_command("seed_demo", owner_email=user.email, stdout=StringIO())
         org = Organization.objects.get(cnpj=DEMO_CNPJ)
         assert org.memberships.filter(user=user, role="owner").exists()
@@ -80,7 +80,7 @@ def test_complete_demo_fills_both_stores_without_external_calls_or_duplicates(us
     call_command("seed_demo", owner_email=user.email, no_images=True, stdout=StringIO())
     with (
         patch("integrations.http.BaseClient.request", side_effect=AssertionError("Não chamar provedor")),
-        patch("core.email._deliver.apply_async") as email,
+        patch("core.email._deliver") as email,
     ):
         call_command("complete_demo", owner_email=user.email, stdout=StringIO())
         orgs = Organization.objects.filter(cnpj__in=["00000000000000", "00000000000001"])

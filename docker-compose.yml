@@ -1,4 +1,4 @@
-# Infra de desenvolvimento. Produção: Postgres/Redis gerenciados.
+# Infra de desenvolvimento. Produção: Postgres gerenciado.
 services:
   postgres:
     image: postgres:16-alpine
@@ -15,13 +15,5 @@ services:
       interval: 5s
       retries: 10
 
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6390:6379"
-    volumes:
-      - renave-redis:/data
-
 volumes:
   renave-pg:
-  renave-redis:

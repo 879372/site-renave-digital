@@ -1,6 +1,7 @@
 """Emissão de NF-e de veículos via Geranet.
 
-A emissão roda em task Celery (a SEFAZ pode levar dezenas de segundos). O número é
+A emissão roda na própria requisição (a SEFAZ pode levar dezenas de segundos; o gunicorn
+espera até 150 s, acima do timeout de 120 s da Geranet). O número é
 reservado na criação e reaproveitado em reenvios da mesma nota.
 """
 
@@ -196,7 +197,8 @@ def criar(*, organization, user, data: dict, vehicle=None) -> NotaFiscal:
             nota.save(update_fields=["reservation"])
     from .tasks import emitir_nfe
 
-    transaction.on_commit(lambda: emitir_nfe.delay(nota.pk))
+    transaction.on_commit(lambda: emitir_nfe(nota.pk), robust=True)
+    nota.refresh_from_db()
     return nota
 
 
@@ -264,7 +266,8 @@ def reenviar(nota: NotaFiscal, user) -> NotaFiscal:
     nota.save(update_fields=["status", "reservation", "updated_at"])
     from .tasks import emitir_nfe
 
-    emitir_nfe.delay(nota.pk)
+    emitir_nfe(nota.pk)
+    nota.refresh_from_db()
     return nota
 
 

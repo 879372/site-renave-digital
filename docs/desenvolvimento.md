@@ -2,7 +2,7 @@
 
 ## Pré-requisitos
 
-- Docker (Postgres 16 + Redis 7)
+- Docker (Postgres 16)
 - [uv](https://docs.astral.sh/uv/) (Python 3.13)
 - Node 20+
 
@@ -26,10 +26,6 @@ cd backend && uv run python manage.py migrate && uv run python manage.py seed_pr
 
 ```bash
 cd backend && uv run python manage.py runserver 8010
-```
-
-```bash
-cd backend && uv run celery -A config worker -B -l info
 ```
 
 ```bash
@@ -74,8 +70,8 @@ cd frontend && npm run typecheck && npm run build
 
 - `DJANGO_SETTINGS_MODULE=config.settings.prod`, HTTPS no proxy (`X-Forwarded-Proto`).
 - `DJANGO_SECRET_KEY`, `JWT_SIGNING_KEY` e `VAULT_MASTER_KEY` próprios, guardados em secret manager. **Perder a `VAULT_MASTER_KEY` torna os certificados ilegíveis.**
-- Postgres e Redis gerenciados, com backup e criptografia em repouso.
-- API: `gunicorn config.wsgi -w 4 --timeout 60` atrás de Nginx/ALB; workers Celery separados (fila de NF-e e RENAVE).
+- Postgres gerenciado, com backup e criptografia em repouso (também guarda o cache do Django).
+- API: `gunicorn config.wsgi -w 4 --timeout 60` atrás de Nginx/ALB; tarefas curtas na própria requisição e periódicas em cron services (ver backend/README.md).
 - Frontend: `npm run build` e servir `frontend/dist` por CDN com cache imutável em `/assets` e fallback SPA para `index.html`.
 - Webhook BusCars: `https://<api>/api/hooks/consultas`. Comunicação de venda: `PUBLIC_API_URL` com https ativa a `url_notificacao` da Carven.
 - `SENTRY_DSN` configurado; monitorar `/api/health/ready`.
@@ -89,7 +85,7 @@ Em produção, defina no backend: `DJANGO_ALLOWED_HOSTS=app.revendadigital.kaibe
 
 ## E-mails
 
-Enviados pela API HTTPS do Resend (`https://api.resend.com/emails`), em segundo plano pelo Celery, com novas tentativas automáticas.
+Enviados pela API HTTPS do Resend (`https://api.resend.com/emails`), logo após o commit, na própria requisição, em uma tentativa (falhas ficam no log; o usuário pode pedir o reenvio).
 
 | Uso | Endereço |
 |---|---|

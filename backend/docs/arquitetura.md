@@ -23,19 +23,18 @@ Detalhes de cada API em [integracoes.md](integracoes.md).
                  │  auth · orgs · wallet ·   │
                  │  consultas · renave ·     │
                  │  fiscal · audit           │
-                 └──┬──────────┬─────────┬──┘
-                    │          │         │
-             ┌──────▼──┐  ┌────▼───┐ ┌───▼──────────┐
-             │Postgres │  │ Redis  │ │ Celery workers│──► BusCars / Carven / Geranet
-             │(dados)  │  │cache,  │ │ + beat        │
-             └─────────┘  │filas,  │ └───────────────┘
-                          │throttle│
-                          └────────┘
+                 └──┬─────────────────────┬──┘
+                    │                     │
+             ┌──────▼───────┐     ┌───────▼─────────┐
+             │ Postgres      │     │ BusCars/Carven/ │
+             │ (dados+cache) │     │ Geranet (sínc.) │
+             └──────▲───────┘     └─────────────────┘
+                    │ cron services (varredura 5 min, cobrança 1 h)
 ```
 
-- **Backend stateless**: escala horizontal atrás do balanceador. Sessão = JWT; estado compartilhado só em Postgres/Redis.
-- **Chamadas a provedores** que podem demorar (NF-e, CRLV-e, sincronização de estoque, envio de comunicação) rodam em **Celery**; o front acompanha por polling do status.
-- **Webhooks** (BusCars, Carven) entram por endpoints públicos com verificação de assinatura e só enfileiram trabalho.
+- **Backend stateless**: escala horizontal atrás do balanceador. Sessão = JWT; estado compartilhado só no Postgres (inclusive o cache do Django).
+- **Chamadas a provedores** que podem demorar (NF-e, CRLV-e, sincronização de estoque, envio de comunicação) rodam na própria requisição (gunicorn com timeout de 150 s, acima dos 120 s da Geranet); o front continua acompanhando por polling do status.
+- **Webhooks** (BusCars, Carven) entram por endpoints públicos com verificação de assinatura e atualizam o status na hora; a varredura de 5 min cobre falhas.
 
 ## Repositório
 
@@ -45,14 +44,14 @@ renave-digital/
 ├── backend/         Django + DRF (uv)
 ├── frontend/        React + Vite + TypeScript
 ├── docs/            arquitetura e integrações
-└── docker-compose.yml   Postgres + Redis para desenvolvimento
+└── docker-compose.yml   Postgres para desenvolvimento
 ```
 
 ### Apps Django (`backend/`)
 
 | App | Responsabilidade |
 |---|---|
-| `config/` | settings (base/dev/prod/test), urls, celery, wsgi/asgi |
+| `config/` | settings (base/dev/prod/test), urls, wsgi/asgi |
 | `core` | middleware de request-id, criptografia de campos, exceções, paginação, health |
 | `accounts` | usuário (login por e-mail), JWT com refresh em cookie httpOnly, 2FA TOTP, bloqueio por tentativas |
 | `organizations` | empresa (CNPJ), membros e papéis, clientes atendidos (despachante), contexto do tenant |
@@ -80,7 +79,7 @@ renave-digital/
 | Access token | JWT de 10 min, guardado **só em memória** no front |
 | Refresh token | 7 dias, cookie `httpOnly; Secure; SameSite=Strict; Path=/api/auth`, rotação a cada uso + blacklist |
 | 2FA | TOTP (Google Authenticator etc.) com códigos de recuperação; obrigatório para `owner`/`admin` em produção |
-| Força bruta | throttle por IP e por e-mail + bloqueio temporário após falhas (Redis) |
+| Força bruta | throttle por IP e por e-mail + bloqueio temporário após falhas (cache no Postgres) |
 | Logout | revoga o refresh (blacklist) e limpa o cookie |
 | CSRF | refresh em cookie SameSite=Strict + verificação de origem; API usa Bearer |
 
@@ -115,16 +114,16 @@ Recarga via checkout Pix/cartão pela InfinitePay (`wallet/payments.py`), confir
 ## Desempenho e escala
 
 - Postgres com índices nas chaves de consulta (empresa + data, placa, status) e pool de conexões.
-- Redis: cache (catálogo BusCars, token Carven), throttling, broker do Celery.
+- Cache do Django no Postgres (`django_cache`): catálogo BusCars, token Carven, throttling, bloqueio de login.
 - Paginação por cursor nas listagens grandes (histórico, estoque).
-- Gunicorn com workers sync + timeouts curtos; trabalho lento sempre no Celery.
+- Gunicorn com workers sync + timeout de 150 s; tarefas curtas na requisição, periódicas em cron services.
 - Front: build estático com code-splitting por rota, cache imutável de assets, TanStack Query para cache no cliente.
 
 ## Observabilidade
 
 - Logs JSON estruturados com `request_id`, `organization_id`, `user_id` (sem PII).
 - Sentry no back e no front.
-- `/api/health/live` e `/api/health/ready` (checa Postgres e Redis) para o orquestrador.
+- `/api/health/live` e `/api/health/ready` (checa Postgres e cache) para o orquestrador.
 - `IntegrationCall`: cada chamada a provedor registra endpoint, status, latência, custo e erro (corpo mascarado) — base para painel de saúde dos provedores e conciliação de custos.
 
 ## Ambientes

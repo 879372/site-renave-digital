@@ -2,7 +2,7 @@
 
 API da plataforma REVENDA DIGITAL: consultas veiculares, estoque RENAVE, comunicação de venda, emissão de NF-e, carteira pré-paga e painel administrativo.
 
-Django 5.2 + Django REST Framework + PostgreSQL + Redis + Celery, gerenciado com [uv](https://docs.astral.sh/uv/).
+Django 5.2 + Django REST Framework + PostgreSQL, gerenciado com [uv](https://docs.astral.sh/uv/).
 
 ## Rodar localmente
 
@@ -28,8 +28,10 @@ uv run python manage.py migrate && uv run python manage.py seed_products
 uv run python manage.py runserver 8010
 ```
 
+Tarefas agendadas (em produção rodam como cron services; localmente, rode à mão quando precisar):
+
 ```bash
-uv run celery -A config worker -B -l info
+uv run python manage.py varrer_consultas && uv run python manage.py rotina_cobranca
 ```
 
 Crie um acesso de administrador (entra no painel `/admin` do app):
@@ -48,7 +50,7 @@ uv run pytest && uv run ruff check .
 
 | App | Responsabilidade |
 |---|---|
-| `config/` | Settings (base, dev, prod, test), URLs, Celery |
+| `config/` | Settings (base, dev, prod, test), URLs |
 | `accounts` | Usuários, JWT com refresh em cookie, 2FA, LGPD (exportar/excluir dados) |
 | `organizations` | Empresas, membros e papéis, clientes atendidos |
 | `vault` | Certificados A1 cifrados (AES-256-GCM em envelope) |
@@ -62,21 +64,21 @@ Arquitetura e decisões: [docs/arquitetura.md](docs/arquitetura.md). Provedores:
 
 ## Deploy no Railway
 
-Os dois serviços usam o mesmo `Dockerfile`; o que muda é a configuração de cada um no Railway (*Settings → Deploy*):
+Todos os serviços usam o mesmo `Dockerfile`; o que muda é a configuração de cada um no Railway (*Settings → Deploy*). Não há worker nem Redis: as tarefas curtas rodam na própria requisição da API e as periódicas em cron services.
 
-| Serviço | Start command | Pre-deploy | Healthcheck |
-|---|---|---|---|
-| API | `sh scripts/start-web.sh` | `sh scripts/release.sh` | `/api/health/live` |
-| worker | `sh scripts/start-worker.sh` | — | — |
+| Serviço | Start command | Cron schedule (UTC) | Pre-deploy | Healthcheck |
+|---|---|---|---|---|
+| API | `sh scripts/start-web.sh` | — | `sh scripts/release.sh` | `/api/health/live` |
+| cron-consultas | `python manage.py varrer_consultas` | `*/5 * * * *` | — | — |
+| cron-cobranca | `python manage.py rotina_cobranca` | `0 * * * *` | — | — |
 
 1. **Novo projeto** no Railway → *Deploy from GitHub repo* → `api-renave-digital`. Esse primeiro serviço é a API.
-2. **Adicione os bancos:** *New* → *Database* → **PostgreSQL** e **Redis**.
+2. **Adicione os bancos:** *New* → *Database* → **PostgreSQL**.
 3. **Variáveis da API** (aba *Variables*):
 
    | Variável | Valor |
    |---|---|
    | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-   | `REDIS_URL` | `${{Redis.REDIS_URL}}` |
    | `DJANGO_SECRET_KEY` | valor aleatório longo |
    | `VAULT_MASTER_KEY` | gere com o comando da seção "Rodar localmente" e **guarde uma cópia em local seguro** |
    | `DJANGO_ALLOWED_HOSTS` | `api.revendadigital.kaibez.com.br` |
@@ -91,8 +93,8 @@ Os dois serviços usam o mesmo `Dockerfile`; o que muda é a configuração de c
    | `SENTRY_DSN` | opcional |
 
 4. Em *Settings → Networking → Custom Domain*, adicione `api.revendadigital.kaibez.com.br` e crie no DNS (Registro.br, zona `kaibez.com.br`) o registro **CNAME** `api.revendadigital` apontando para o destino que o Railway mostrar.
-5. **Worker:** *New* → *GitHub repo* → o mesmo repositório, com o start command da tabela acima e as variáveis referenciando as da API (`${{api-renave-digital.NOME}}`). O worker não precisa de domínio.
-6. Cada deploy da API roda `scripts/release.sh` (migrações + catálogo inicial) antes de subir. O healthcheck é `/api/health/live`; `/api/health/ready` também verifica banco e Redis.
+5. **Cron services:** *New* → *GitHub repo* → o mesmo repositório, com o start command e o *Cron Schedule* da tabela acima e as variáveis referenciando as da API (`${{api-renave-digital.NOME}}`). Não precisam de domínio; o Railway só cobra enquanto o comando roda.
+6. Cada deploy da API roda `scripts/release.sh` (migrações, inclusive a tabela de cache, e catálogo inicial) antes de subir. O healthcheck é `/api/health/live`; `/api/health/ready` também verifica banco e cache (tabela `django_cache` no Postgres).
 7. Crie o primeiro administrador: no serviço da API, *⋯ → Shell* (ou `railway run`) e `python manage.py createsuperuser`.
 
 O app (Vercel, com `VITE_API_URL=https://api.revendadigital.kaibez.com.br`) chama a API direto nesse domínio. O cookie de sessão funciona porque `app.` e `api.` são o mesmo site (`kaibez.com.br`); o CORS libera `CORS_ALLOWED_ORIGINS` com credenciais.

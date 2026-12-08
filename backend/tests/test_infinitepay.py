@@ -100,14 +100,12 @@ def test_invalid_or_underpaid_never_releases_plan(org, checkout_on, response):
     assert entitlements.get_subscription(org).status == "trialing"
 
 
-def test_webhook_only_queues_known_order_and_ignores_claimed_amount(org, checkout_on):
+def test_webhook_only_confirms_known_order_and_ignores_claimed_amount(org, checkout_on):
     inv = invoice(org)
     payload = {"order_nsu": inv.checkout.reference, "transaction_nsu": "tx-1", "invoice_slug": "slug-1", "paid": True, "amount": 9990}
-    with patch("billing.tasks.confirm_checkout_payment.apply_async") as queue:
+    with patch("billing.tasks.confirm_checkout_payment") as confirm:
         assert APIClient().post("/api/hooks/infinitepay", payload, format="json").status_code == 200
-        queue.assert_called_once_with(
-            args=(inv.checkout.reference, "tx-1", "slug-1"), argsrepr="(<confirmação de checkout>)", kwargsrepr="{}"
-        )
+        confirm.assert_called_once_with(inv.checkout.reference, "tx-1", "slug-1")
     inv.refresh_from_db()
     assert inv.status == "open"
     assert APIClient().post("/api/hooks/infinitepay", [], format="json").status_code == 400

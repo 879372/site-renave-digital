@@ -55,7 +55,7 @@ ENTRADA = {
 
 @respx.mock
 def test_entrada_renave_cobra_e_envia_cpf_cnpj(api, funded, cert, monkeypatch):
-    monkeypatch.setattr("renave.tasks.resolve_stock_id.apply_async", lambda *a, **k: None)
+    monkeypatch.setattr("renave.tasks.resolve_stock_id", lambda *a, **k: None)
     respx.post(f"{CARVEN}/api/auth/login").mock(return_value=httpx.Response(200, json={"access_token": "tok", "expires_after": 3600}))
     route = respx.post(f"{CARVEN}/api/renave/usado/estoque/entrada-estoque").mock(
         return_value=httpx.Response(200, json={"status": "sucesso", "mensagem": "Estoque salvo com sucesso!"})

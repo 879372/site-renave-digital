@@ -201,7 +201,7 @@ def _create_invoice(sub: Subscription, kind: str, items, *, target_plan=None, ta
     if total:
         from .tasks import push_invoice
 
-        transaction.on_commit(lambda: push_invoice.delay(invoice.pk))
+        transaction.on_commit(lambda: push_invoice(invoice.pk), robust=True)
     return invoice
 
 
@@ -249,7 +249,7 @@ def cancel_invoice(invoice: Invoice, *, user=None, request=None) -> Invoice:
         if invoice.provider_payment_id:
             from .tasks import cancel_gateway_payment
 
-            transaction.on_commit(lambda: cancel_gateway_payment.delay(invoice.pk))
+            transaction.on_commit(lambda: cancel_gateway_payment(invoice.pk), robust=True)
         if user or request:
             record("billing.invoice_canceled", request=request, actor=user, organization=invoice.organization, target=invoice)
     return invoice
@@ -353,7 +353,7 @@ def renew(sub: Subscription, on: date | None = None) -> Invoice | None:
         )
         from .tasks import push_invoice
 
-        transaction.on_commit(lambda: push_invoice.delay(invoice.pk))
+        transaction.on_commit(lambda: push_invoice(invoice.pk), robust=True)
         record("billing.renewal_invoiced", organization=sub.organization, target=invoice, amount_cents=invoice.total_cents)
         return invoice
 

@@ -115,7 +115,7 @@ def test_assinatura_webhook():
 @pytest.mark.django_db
 def test_webhook_endpoint_deduplica(client, monkeypatch):
     calls = []
-    monkeypatch.setattr("consultas.tasks.refresh_consulta.delay", lambda cid: calls.append(cid))
+    monkeypatch.setattr("consultas.tasks.refresh_consulta", lambda cid: calls.append(cid))
     body = json.dumps({"deliveryId": "dlv_1", "evento": "consulta.sucesso", "consultaId": "cns_9"}).encode()
     ts = datetime.now(UTC).isoformat()
     headers = {"HTTP_X_BUSCARS_TIMESTAMP": ts, "HTTP_X_BUSCARS_SIGNATURE": _sign(body, ts), "HTTP_X_BUSCARS_DELIVERY": "dlv_1"}

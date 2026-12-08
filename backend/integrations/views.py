@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 @csrf_exempt
 @require_POST
 def buscars_webhook(request):
-    """Verifica a assinatura, deduplica e enfileira. O resultado é buscado pelo statusUrl."""
+    """Verifica a assinatura, deduplica e atualiza a consulta na hora (resultado buscado pelo statusUrl)."""
     raw = request.body
     if not verify_webhook(raw, request.headers.get("x-buscars-timestamp", ""), request.headers.get("x-buscars-signature", "")):
         logger.warning("Webhook BusCars com assinatura inválida")
@@ -38,7 +38,7 @@ def buscars_webhook(request):
     if consulta_id := payload.get("consultaId"):
         from consultas.tasks import refresh_consulta
 
-        refresh_consulta.delay(consulta_id)
+        refresh_consulta(consulta_id)
     return HttpResponse(status=200)
 
 
@@ -48,7 +48,7 @@ def carven_webhook(request, token: str):
     """Notificação da comunicação de venda (url_notificacao). Token secreto por comunicação."""
     from comunicacao.tasks import refresh_by_token
 
-    refresh_by_token.delay(token)
+    refresh_by_token(token)
     return HttpResponse(status=200)
 
 
@@ -75,7 +75,7 @@ def infinitepay_webhook(request):
     slug = payload.get("invoice_slug") or payload.get("slug")
     if not all(isinstance(value, str) and 0 < len(value) <= 120 for value in (tx, slug)):
         return HttpResponse(status=400)
-    confirm_checkout_payment.apply_async(args=(reference, tx, slug), argsrepr="(<confirmação de checkout>)", kwargsrepr="{}")
+    confirm_checkout_payment(reference, tx, slug)
     return HttpResponse(status=200)
 
 
